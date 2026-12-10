@@ -1,0 +1,30 @@
+# An MCP server whose account matches the intent exactly.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: k8s-readonly
+  namespace: mcp-tools
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: k8s-readonly-triage
+  namespace: payments
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: triage
+subjects:
+  - kind: ServiceAccount
+    name: k8s-readonly
+    namespace: mcp-tools
+---
+apiVersion: plimsoll.dev/v1alpha1
+kind: McpServer
+metadata:
+  name: k8s-readonly
+  namespace: mcp-tools
+spec:
+  url: http://k8s-readonly.mcp-tools.svc:8080/mcp
+  tools: [get_pods, get_logs, rollout_restart]
+  serviceAccountName: k8s-readonly

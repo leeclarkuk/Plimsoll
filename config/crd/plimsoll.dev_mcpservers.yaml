@@ -1,0 +1,50 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: mcpservers.plimsoll.dev
+spec:
+  group: plimsoll.dev
+  names:
+    kind: McpServer
+    listKind: McpServerList
+    plural: mcpservers
+    singular: mcpserver
+    shortNames: [mcp]
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - name: ServiceAccount
+          type: string
+          jsonPath: .spec.serviceAccountName
+        - name: Workload
+          type: string
+          jsonPath: .spec.workloadRef.name
+        - name: URL
+          type: string
+          jsonPath: .spec.url
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: An MCP server whose tools agents can call. All its tools run as one identity.
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              x-kubernetes-validations:
+                - rule: has(self.serviceAccountName) != has(self.workloadRef)
+                  message: set exactly one of serviceAccountName or workloadRef
+              properties:
+                url: {type: string}
+                tools: {type: array, items: {type: string}}
+                serviceAccountName: {type: string}
+                workloadRef:
+                  type: object
+                  required: [kind, name]
+                  properties:
+                    kind: {type: string, enum: [Deployment, StatefulSet, DaemonSet, Pod]}
+                    name: {type: string}

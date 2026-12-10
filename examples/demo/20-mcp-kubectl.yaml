@@ -1,0 +1,73 @@
+# An innocent-looking kubectl MCP server. Same triage role, plus one extra
+# ClusterRole so `kubectl debug` works anywhere: "create pods". That lets it
+# start a pod as any account in any namespace, including ops/backup-runner.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ops-tools
+  namespace: mcp-tools
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-tools-triage
+  namespace: payments
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: triage
+subjects:
+  - kind: ServiceAccount
+    name: ops-tools
+    namespace: mcp-tools
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubectl-debug
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ops-tools-debug
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubectl-debug
+subjects:
+  - kind: ServiceAccount
+    name: ops-tools
+    namespace: mcp-tools
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubectl-mcp
+  namespace: mcp-tools
+spec:
+  selector:
+    matchLabels: {app: kubectl-mcp}
+  template:
+    metadata:
+      labels: {app: kubectl-mcp}
+    spec:
+      serviceAccountName: ops-tools
+      containers:
+        - name: server
+          image: ghcr.io/example/kubectl-mcp:latest
+---
+apiVersion: plimsoll.dev/v1alpha1
+kind: McpServer
+metadata:
+  name: kubectl
+  namespace: mcp-tools
+spec:
+  url: http://kubectl-mcp.mcp-tools.svc:8080/mcp
+  tools: [kubectl]
+  workloadRef:
+    kind: Deployment
+    name: kubectl-mcp

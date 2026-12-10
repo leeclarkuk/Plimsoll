@@ -1,0 +1,23 @@
+apiVersion: plimsoll.dev/v1alpha1
+kind: Agent
+metadata:
+  name: triage
+  namespace: payments
+spec:
+  model: claude-sonnet-5-5
+  instructions: Triage alerts in the payments namespace. Read pods and logs, and restart a deployment if it is stuck.
+  mcpServers:
+    - name: kubectl
+      namespace: mcp-tools
+  intent:
+    description: reads pods in payments, restarts deployments, never touches secrets
+    allow:
+      - apiGroups: [""]
+        resources: [pods, pods/log]
+        verbs: [get, list, watch]
+      - apiGroups: [apps]
+        resources: [deployments]
+        verbs: [get, patch]
+    deny:
+      - resources: [secrets]
+        verbs: ["*"]

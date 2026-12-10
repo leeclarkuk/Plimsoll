@@ -7,7 +7,7 @@ PROVIDER_CRDS := iam.aws.upbound.io_roles iam.aws.upbound.io_policies \
 	iam.aws.m.upbound.io_roles eks.aws.upbound.io_podidentityassociations \
 	eks.aws.m.upbound.io_podidentityassociations s3.aws.upbound.io_buckets
 
-.PHONY: build test lint demo kind-up kind-validate kind-down
+.PHONY: build test lint demo kind-up kind-validate kind-down image deploy argocd-demo
 
 build:
 	go build -o bin/plimsoll ./cmd/plimsoll
@@ -37,8 +37,46 @@ kind-validate: kind-up .cache/crds-$(PROVIDER_AWS)
 	kubectl --context kind-$(CLUSTER) apply -f config/crd/
 	kubectl --context kind-$(CLUSTER) apply --server-side -f .cache/crds-$(PROVIDER_AWS)/
 	kubectl --context kind-$(CLUSTER) wait --for condition=established crd --all --timeout=60s
-	kubectl --context kind-$(CLUSTER) apply -f examples/demo/00-namespaces.yaml
-	kubectl --context kind-$(CLUSTER) apply --dry-run=server -f examples/demo/
+	kubectl --context kind-$(CLUSTER) apply -f examples/demo/platform/00-namespaces.yaml
+	kubectl --context kind-$(CLUSTER) apply --dry-run=server -R -f examples/demo/
 
 kind-down:
 	kind delete cluster --name $(CLUSTER)
+
+ARCH ?= $(shell go env GOARCH)
+ARGOCD ?= v3.6.6
+
+# Linux binaries for the images, built outside Docker (see Dockerfile).
+image:
+	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 go build -trimpath -o bin/linux-$(ARCH)/plimsoll ./cmd/plimsoll
+	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 go build -trimpath -o bin/linux-$(ARCH)/gitserver ./hack/gitserver
+	docker build --build-arg TARGETARCH=$(ARCH) -t plimsoll:dev .
+	docker build --build-arg TARGETARCH=$(ARCH) -t plimsoll-gitserver:dev -f hack/gitserver/Dockerfile .
+
+# Plimsoll's controller and webhook in the kind cluster.
+deploy: kind-validate image
+	kind load docker-image plimsoll:dev --name $(CLUSTER)
+	kubectl --context kind-$(CLUSTER) apply -f deploy/plimsoll.yaml
+	hack/webhook-certs.sh kind-$(CLUSTER)
+	kubectl --context kind-$(CLUSTER) -n plimsoll-system rollout restart deployment/plimsoll
+	kubectl --context kind-$(CLUSTER) -n plimsoll-system rollout status deployment/plimsoll --timeout=120s
+
+# The full demo: Argo CD syncs both agents from an in-cluster git server.
+argocd-demo: deploy
+	kind load docker-image plimsoll-gitserver:dev --name $(CLUSTER)
+	kubectl --context kind-$(CLUSTER) apply -f examples/argocd/gitserver.yaml
+	kubectl --context kind-$(CLUSTER) -n gitserver rollout restart deployment/gitserver
+	kubectl --context kind-$(CLUSTER) create namespace argocd --dry-run=client -o yaml | kubectl --context kind-$(CLUSTER) apply -f -
+	kubectl --context kind-$(CLUSTER) -n argocd apply --server-side --force-conflicts \
+		-f https://raw.githubusercontent.com/argoproj/argo-cd/$(ARGOCD)/manifests/install.yaml
+	kubectl --context kind-$(CLUSTER) -n argocd patch configmap argocd-cm --type merge --patch-file deploy/argocd-health.yaml
+	kubectl --context kind-$(CLUSTER) -n argocd patch configmap argocd-cm --type merge --patch-file examples/argocd/argocd-cm-demo.yaml
+	# Argo CD 3 no longer stores per-resource health in the Application; keep it, so an Agent's message shows.
+	kubectl --context kind-$(CLUSTER) -n argocd patch configmap argocd-cmd-params-cm --type merge -p '{"data":{"controller.resource.health.persist":"true"}}'
+	kubectl --context kind-$(CLUSTER) -n argocd rollout restart deployment/argocd-repo-server statefulset/argocd-application-controller
+	kubectl --context kind-$(CLUSTER) -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
+	kubectl --context kind-$(CLUSTER) -n argocd rollout status deployment/argocd-repo-server --timeout=300s
+	kubectl --context kind-$(CLUSTER) -n gitserver rollout status deployment/gitserver --timeout=120s
+	kubectl --context kind-$(CLUSTER) apply -f examples/argocd/apps.yaml
+	@echo "Argo CD UI: kubectl --context kind-$(CLUSTER) -n argocd port-forward svc/argocd-server 8080:443"
+	@echo "admin password: kubectl --context kind-$(CLUSTER) -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"

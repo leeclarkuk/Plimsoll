@@ -1,13 +1,17 @@
 apiVersion: plimsoll.dev/v1alpha1
 kind: Agent
 metadata:
-  name: triage
+  name: triage-safe
   namespace: payments
+  annotations:
+    # After the McpServer and RBAC it depends on, so Plimsoll's webhook
+    # checks the Agent against them.
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   model: claude-sonnet-5-5
   instructions: Triage alerts in the payments namespace. Read pods and logs, and restart a deployment if it is stuck.
   mcpServers:
-    - name: kubectl
+    - name: k8s-readonly
       namespace: mcp-tools
   intent:
     description: reads pods in payments, restarts deployments, never touches secrets

@@ -1,0 +1,18 @@
+# Merge into argocd-cm: an Agent beyond its intent shows as Degraded, with
+# the worst path as the message.
+data:
+  resource.customizations.health.plimsoll.dev_Agent: |
+    hs = {status = "Progressing", message = "waiting for Plimsoll to check this Agent"}
+    if obj.status ~= nil and obj.status.conditions ~= nil then
+      for _, c in ipairs(obj.status.conditions) do
+        if c.type == "WithinIntent" then
+          if c.status == "True" then
+            hs.status = "Healthy"
+          elseif c.status == "False" then
+            hs.status = "Degraded"
+          end
+          hs.message = c.message
+        end
+      end
+    end
+    return hs

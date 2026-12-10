@@ -20,6 +20,7 @@ const (
 // ObjectMeta is the subset of metav1.ObjectMeta Plimsoll reads.
 type ObjectMeta struct {
 	Name        string            `json:"name"`
+	Generation  int64             `json:"generation,omitempty"`
 	Namespace   string            `json:"namespace,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
 	Annotations map[string]string `json:"annotations,omitempty"`

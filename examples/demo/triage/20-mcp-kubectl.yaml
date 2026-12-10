@@ -58,7 +58,9 @@ spec:
       serviceAccountName: ops-tools
       containers:
         - name: server
-          image: ghcr.io/example/kubectl-mcp:latest
+          # A stand-in for a kubectl MCP server image; only its identity matters here.
+          image: registry.k8s.io/pause:3.10
+          imagePullPolicy: IfNotPresent
 ---
 apiVersion: plimsoll.dev/v1alpha1
 kind: McpServer

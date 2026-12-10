@@ -116,6 +116,9 @@ func agent(g *graph.Graph, in *load.Input, a v1alpha1.Agent, knownSA map[string]
 				add(v)
 			}
 		}
+		for _, v := range adminRoutes(g, h, eff, allow, deny) {
+			add(v)
+		}
 		for _, v := range aws.violations(h, eff) {
 			add(v)
 		}
@@ -161,23 +164,104 @@ func withDefaultNamespace(rules []v1alpha1.Rule, ns string) []v1alpha1.Rule {
 	return out
 }
 
-// dropAdminNoise removes the other rules of a cluster-admin role (such as
-// its non-resource URLs) when the same path already reports cluster-admin.
-func dropAdminNoise(vs []v1alpha1.Violation) []v1alpha1.Violation {
-	admin := map[string]bool{}
-	for _, v := range vs {
-		if v.Target == v1alpha1.TargetKubernetes && strings.HasPrefix(v.Summary, "cluster-admin") {
-			admin[v.Path] = true
+// adminRoutes finds other routes to cluster-admin. Lift records each grant
+// once, along its first path, so a second identity that is cluster-admin
+// would go unreported; this lists every reachable identity whose own
+// bindings make it cluster-admin.
+func adminRoutes(g *graph.Graph, h hop, eff *graph.Effective, allow, deny []v1alpha1.Rule) []v1alpha1.Violation {
+	var out []v1alpha1.Violation
+	for _, r := range eff.Reaches {
+		if r.Subject.Kind != model.SubjectServiceAccount {
+			continue
+		}
+		for _, gr := range g.Effective(r.Subject).Grants {
+			if gr.Path.Escalated() || gr.Namespace != "" || !isAllAccess(gr.Rule) {
+				continue
+			}
+			for _, v := range judge(gr, allow, deny) {
+				v.Target, v.Escalated = v1alpha1.TargetKubernetes, true
+				v.Path = h.prefix + " → " + h.sa.String() + " → " + r.Path.String() + " → " + gr.Path.String()
+				out = append(out, v)
+			}
+			break
 		}
 	}
-	out := vs[:0]
-	for _, v := range vs {
-		if v.Target == v1alpha1.TargetKubernetes && admin[v.Path] && !strings.HasPrefix(v.Summary, "cluster-admin") {
+	return out
+}
+
+func isAllAccess(r model.PolicyRule) bool {
+	return len(r.NonResourceURLs) == 0 && contains(r.Verbs, "*") && contains(r.APIGroups, "*") &&
+		contains(r.Resources, "*") && len(r.ResourceNames) == 0
+}
+
+// maxAdminPaths is how many distinct routes to cluster-admin are reported.
+const maxAdminPaths = 3
+
+// dropAdminNoise keeps reports readable once an Agent reaches
+// cluster-admin. Everything else it can do in Kubernetes is implied, so it
+// keeps the shortest few cluster-admin paths (each through a different
+// identity) and the Kubernetes grants that need no escalation: the agent's
+// own, which are what to fix first. AWS and unresolved findings are kept.
+func dropAdminNoise(vs []v1alpha1.Violation) []v1alpha1.Violation {
+	isAdmin := func(v v1alpha1.Violation) bool {
+		return v.Target == v1alpha1.TargetKubernetes && strings.HasPrefix(v.Summary, "cluster-admin")
+	}
+	var admins []int
+	for i, v := range vs {
+		if isAdmin(v) {
+			admins = append(admins, i)
+		}
+	}
+	if len(admins) == 0 {
+		return vs
+	}
+	sort.SliceStable(admins, func(a, b int) bool {
+		pa, pb := vs[admins[a]].Path, vs[admins[b]].Path
+		if ha, hb := hops(pa), hops(pb); ha != hb {
+			return ha < hb
+		}
+		return pa < pb
+	})
+	keep, via := map[int]bool{}, map[string]bool{}
+	for _, i := range admins {
+		k := firstEscalation(vs[i].Path)
+		if via[k] || len(keep) == maxAdminPaths {
+			continue
+		}
+		via[k], keep[i] = true, true
+	}
+	var out []v1alpha1.Violation
+	for i, v := range vs {
+		switch {
+		case keep[i]:
+		case v.Target != v1alpha1.TargetKubernetes, v.Kind == v1alpha1.ViolationUnresolved:
+		case isAdmin(v), v.Escalated:
 			continue
 		}
 		out = append(out, v)
 	}
 	return out
+}
+
+func hops(path string) int {
+	return strings.Count(path, " → ") + strings.Count(path, "⇒[")
+}
+
+// firstEscalation is the identity a path first escalates to, or the whole
+// path when it has no escalation.
+func firstEscalation(path string) string {
+	i := strings.Index(path, "⇒[")
+	if i < 0 {
+		return path
+	}
+	rest := path[i:]
+	if j := strings.Index(rest, " → "); j >= 0 {
+		rest = rest[:j]
+	}
+	if j := strings.Index(rest[2:], " ⇒["); j >= 0 {
+		rest = rest[:j+2]
+	}
+	return rest
 }
 
 // rank orders violations worst first.
@@ -261,16 +345,25 @@ func ambient(a atom) bool {
 		if a.verb != "get" {
 			return false
 		}
-		for _, p := range []string{"/api", "/apis", "/version", "/healthz", "/livez", "/readyz", "/openapi"} {
+		for _, p := range []string{"/api", "/apis", "/version", "/healthz", "/livez", "/readyz", "/openapi",
+			"/.well-known/openid-configuration", "/openid/v1/jwks"} {
 			if a.url == p || strings.HasPrefix(a.url, p+"/") {
 				return true
 			}
 		}
 		return false
 	}
-	return a.verb == "create" &&
-		((a.group == "authorization.k8s.io" && (a.resource == "selfsubjectaccessreviews" || a.resource == "selfsubjectrulesreviews")) ||
-			(a.group == "authentication.k8s.io" && a.resource == "selfsubjectreviews"))
+	switch {
+	case a.verb == "create" && a.group == "authorization.k8s.io" &&
+		(a.resource == "selfsubjectaccessreviews" || a.resource == "selfsubjectrulesreviews"):
+		return true
+	case a.verb == "create" && a.group == "authentication.k8s.io" && a.resource == "selfsubjectreviews":
+		return true
+	case a.group == "certificates.k8s.io" && a.resource == "clustertrustbundles" &&
+		(a.verb == "get" || a.verb == "list" || a.verb == "watch"):
+		return true // system:cluster-trust-bundle-discovery: public CA bundles
+	}
+	return false
 }
 
 func coveredByAny(a atom, rules []v1alpha1.Rule) bool {
@@ -418,7 +511,7 @@ func contains(list []string, v string) bool {
 
 // describe summarises the offending part of a grant.
 func describe(r model.PolicyRule, ns string, atoms []atom) string {
-	if len(r.NonResourceURLs) == 0 && contains(r.Verbs, "*") && contains(r.APIGroups, "*") && contains(r.Resources, "*") && len(r.ResourceNames) == 0 {
+	if isAllAccess(r) {
 		if ns == "" {
 			return "cluster-admin (every verb on every resource, cluster-wide)"
 		}

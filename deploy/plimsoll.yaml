@@ -1,0 +1,126 @@
+# Plimsoll's controller and admission webhook. hack/webhook-certs.sh creates
+# the TLS secret and fills in the webhook's caBundle.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: plimsoll-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: plimsoll
+  namespace: plimsoll-system
+---
+# Read-only, except for Agent status. Note what is absent: secrets, and any
+# write to RBAC, workloads or Crossplane objects.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: plimsoll
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings, clusterroles, clusterrolebindings]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [namespaces, serviceaccounts, pods, replicationcontrollers]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [plimsoll.dev]
+    resources: [agents, mcpservers]
+    verbs: [get, list, watch]
+  - apiGroups: [plimsoll.dev]
+    resources: [agents/status]
+    verbs: [patch]
+  - apiGroups: [iam.aws.upbound.io, iam.aws.m.upbound.io, eks.aws.upbound.io, eks.aws.m.upbound.io]
+    resources: [roles, policies, rolepolicyattachments, rolepolicies, podidentityassociations]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: plimsoll
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: plimsoll
+subjects:
+  - kind: ServiceAccount
+    name: plimsoll
+    namespace: plimsoll-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plimsoll
+  namespace: plimsoll-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: plimsoll}
+  template:
+    metadata:
+      labels: {app: plimsoll}
+    spec:
+      serviceAccountName: plimsoll
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: plimsoll
+          image: plimsoll:dev
+          imagePullPolicy: IfNotPresent
+          args: [controller, --in-cluster]
+          ports:
+            - {name: webhook, containerPort: 9443}
+          readinessProbe:
+            httpGet: {path: /healthz, port: webhook, scheme: HTTPS}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: certs, mountPath: /certs, readOnly: true}
+      volumes:
+        - name: certs
+          secret:
+            secretName: plimsoll-webhook-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: plimsoll
+  namespace: plimsoll-system
+spec:
+  selector: {app: plimsoll}
+  ports:
+    - {name: webhook, port: 443, targetPort: webhook}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: plimsoll
+webhooks:
+  - name: agents.plimsoll.dev
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    # Fail closed: if Plimsoll is down, Agents are not admitted unchecked.
+    failurePolicy: Fail
+    timeoutSeconds: 10
+    clientConfig:
+      service:
+        name: plimsoll
+        namespace: plimsoll-system
+        path: /validate-agent
+    rules:
+      - apiGroups: [plimsoll.dev]
+        apiVersions: [v1alpha1]
+        resources: [agents]
+        operations: [CREATE, UPDATE]

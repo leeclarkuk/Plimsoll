@@ -3,6 +3,7 @@
 //
 //	plimsoll check -f ./manifests            # exit 2 if any Agent exceeds its intent
 //	plimsoll check -f ./manifests -o json
+//	plimsoll controller --in-cluster         # status controller and admission webhook
 package main
 
 import (
@@ -25,8 +26,11 @@ func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "controller" {
+		return runController(args[1:], stderr)
+	}
 	if len(args) == 0 || args[0] != "check" {
-		fmt.Fprintln(stderr, "usage: plimsoll check -f <file|dir> [-f ...] [-n namespace] [-o text|json] [--max N]")
+		fmt.Fprintln(stderr, "usage:\n  plimsoll check -f <file|dir> [-f ...] [-n namespace] [-o text|json] [--max N]\n  plimsoll controller [--in-cluster | --kubeconfig F --context C] [--resync 30s] [--webhook-addr :9443] [--cert-dir /certs]")
 		return 1
 	}
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)

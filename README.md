@@ -106,6 +106,58 @@ CRDs are in [config/crd](config/crd). Exit codes: 0 within intent,
   known. Any other managed policy, and any IRSA role that is not in the
   manifests, is Unresolved, so the check fails rather than guesses.
 
+## In the cluster: controller, webhook and Argo CD
+
+`plimsoll controller` runs in the cluster ([deploy/plimsoll.yaml](deploy/plimsoll.yaml))
+and does two jobs:
+
+- **Admission webhook.** On create or update, the Agent is checked against
+  the cluster as it is at that moment. An Agent beyond its intent is
+  refused, and the refusal lists the paths. Argo CD shows it as the sync
+  error:
+
+  ```
+  one or more objects failed to apply, reason: admission webhook "agents.plimsoll.dev" denied the request:
+  Agent/payments/triage can reach more than its intent ("reads pods in payments, restarts deployments, never touches secrets"):
+  [1] Denied kubernetes: cluster-admin (every verb on every resource, cluster-wide) via … ⇒[create-workload in argocd] ServiceAccount/argocd/argocd-application-controller → …
+  [2] Denied kubernetes: cluster-admin (every verb on every resource, cluster-wide) via … ⇒[create-workload in ops] ServiceAccount/ops/backup-runner → …
+  [3] Excess aws: IAM write through Crossplane …  … and 2 more
+  ```
+
+  The webhook fails closed. If Plimsoll can't read the cluster, the Agent
+  is refused.
+- **Status controller.** It re-checks every Agent when RBAC, workloads,
+  McpServers or Crossplane IAM objects change, and every 30 seconds. It
+  writes the result to `status` (`kubectl get agents` shows a
+  `WITHIN-INTENT` column). This catches drift the webhook never sees, such
+  as a RoleBinding added next week. With
+  [deploy/argocd-health.yaml](deploy/argocd-health.yaml) merged into
+  `argocd-cm`, Argo CD shows such an Agent as Degraded, with the worst path
+  as its message.
+
+In the cluster, Plimsoll has read-only access, plus `patch` on
+`agents/status`. It cannot read Secrets.
+
+In Argo CD, put Agents in a later sync wave than their McpServers and
+RBAC, so the webhook checks them against what they depend on. The demo
+uses `argocd.argoproj.io/sync-wave: "1"`.
+
+### The full demo on kind
+
+```sh
+make argocd-demo
+```
+
+This builds the images and deploys Plimsoll with a throwaway webhook
+certificate. It then installs Argo CD and a small in-cluster git server
+(so no public repository is needed), and creates three applications:
+`platform`, `triage-safe` (syncs and is Healthy) and `triage` (sync
+refused).
+
+On a live cluster, `triage` can also reach cluster-admin through Argo CD
+itself: creating pods in the `argocd` namespace lets it run as the
+application controller. Plimsoll reports both routes.
+
 ## Build
 
 ```sh
@@ -118,8 +170,7 @@ Until Lift's `pkg/` move is released, `go.mod` builds against `../Lift`.
 
 ## Roadmap
 
-1. A controller that writes `status`, a validating webhook that rejects
-   Agents beyond their intent, and an Argo CD health check.
-2. A GitHub Action for pull requests.
+1. A GitHub Action for pull requests.
+2. A Helm chart, with cert-manager for the webhook certificate.
 3. Role chaining and IAM self-escalation (`iam:PassRole`,
    `iam:CreatePolicyVersion`, and similar) in AWS.

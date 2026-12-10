@@ -1,0 +1,12 @@
+# Demo only: no Crossplane provider runs in the kind cluster, so the AWS
+# objects never report Ready. Show them as Healthy so the platform app is
+# green; Plimsoll reads them either way.
+data:
+  resource.customizations.health.iam.aws.upbound.io_Role: |
+    return {status = "Healthy", message = "not reconciled: no provider in this demo"}
+  resource.customizations.health.iam.aws.upbound.io_Policy: |
+    return {status = "Healthy", message = "not reconciled: no provider in this demo"}
+  resource.customizations.health.iam.aws.upbound.io_RolePolicyAttachment: |
+    return {status = "Healthy", message = "not reconciled: no provider in this demo"}
+  resource.customizations.health.s3.aws.upbound.io_Bucket: |
+    return {status = "Healthy", message = "not reconciled: no provider in this demo"}

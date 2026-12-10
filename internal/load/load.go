@@ -32,6 +32,8 @@ type Input struct {
 	// RoleARNs maps namespace/name of a ServiceAccount to its IRSA annotation.
 	RoleARNs map[string]string
 	Warnings []string
+
+	strict bool // reject unknown fields, for manifests a person wrote
 }
 
 // Files reads manifests from files and directories. Namespaced objects
@@ -49,7 +51,7 @@ func Files(paths []string, defaultNamespace string) (*Input, error) {
 	}
 	b.AddDefaultRoles()
 
-	in := &Input{McpServers: map[string]v1alpha1.McpServer{}, AWS: cloud.NewIndex(), RoleARNs: map[string]string{}}
+	in := newInput(true)
 	files, err := expand(paths)
 	if err != nil {
 		return nil, err
@@ -59,12 +61,35 @@ func Files(paths []string, defaultNamespace string) (*Input, error) {
 			return nil, err
 		}
 	}
+	in.finish(b)
+	return in, nil
+}
+
+func newInput(strict bool) *Input {
+	return &Input{McpServers: map[string]v1alpha1.McpServer{}, AWS: cloud.NewIndex(), RoleARNs: map[string]string{}, strict: strict}
+}
+
+func (in *Input) finish(b *ingest.Builder) {
 	in.AWS.Resolve()
 	in.Snapshot = b.Snapshot()
 	in.Warnings = append(in.Warnings, in.Snapshot.Warnings...)
 	in.Warnings = append(in.Warnings, in.AWS.Warnings...)
 	sort.Slice(in.Agents, func(i, j int) bool { return Key(in.Agents[i].Metadata) < Key(in.Agents[j].Metadata) })
-	return in, nil
+}
+
+// DecodeAgent reads an Agent from JSON or YAML, ignoring fields Plimsoll
+// does not model (live objects carry uid, managedFields and so on).
+func DecodeAgent(raw []byte) (v1alpha1.Agent, error) {
+	var a v1alpha1.Agent
+	err := yaml.Unmarshal(raw, &a)
+	return a, err
+}
+
+// WithAgents returns a copy of in whose Agents are replaced by agents.
+func (in *Input) WithAgents(agents ...v1alpha1.Agent) *Input {
+	out := *in
+	out.Agents = agents
+	return &out
 }
 
 // Key is namespace/name.
@@ -162,10 +187,14 @@ func (in *Input) addObject(obj map[string]any, origin, defaultNamespace string) 
 	if err != nil {
 		return err
 	}
+	unmarshal := func(b []byte, v any) error { return yaml.Unmarshal(b, v) }
+	if in.strict {
+		unmarshal = func(b []byte, v any) error { return yaml.UnmarshalStrict(b, v) }
+	}
 	switch obj["kind"] {
 	case v1alpha1.KindAgent:
 		var a v1alpha1.Agent
-		if err := yaml.UnmarshalStrict(raw, &a); err != nil {
+		if err := unmarshal(raw, &a); err != nil {
 			return fmt.Errorf("%s: Agent: %w", origin, err)
 		}
 		if a.Metadata.Namespace == "" {
@@ -174,7 +203,7 @@ func (in *Input) addObject(obj map[string]any, origin, defaultNamespace string) 
 		in.Agents = append(in.Agents, a)
 	case v1alpha1.KindMcpServer:
 		var s v1alpha1.McpServer
-		if err := yaml.UnmarshalStrict(raw, &s); err != nil {
+		if err := unmarshal(raw, &s); err != nil {
 			return fmt.Errorf("%s: McpServer: %w", origin, err)
 		}
 		if s.Metadata.Namespace == "" {

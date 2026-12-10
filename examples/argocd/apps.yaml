@@ -1,0 +1,50 @@
+# Three Argo CD applications from the in-cluster git server: the shared
+# platform, then one per agent. Same prompt, same intent; only the MCP
+# server differs.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitserver.gitserver.svc/plimsoll.git
+    targetRevision: main
+    path: examples/demo/platform
+  destination: {server: https://kubernetes.default.svc}
+  syncPolicy:
+    automated: {}
+    retry: {limit: 2}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: triage-safe
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitserver.gitserver.svc/plimsoll.git
+    targetRevision: main
+    path: examples/demo/triage-safe
+  destination: {server: https://kubernetes.default.svc}
+  syncPolicy:
+    automated: {}
+    retry: {limit: 2}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: triage
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitserver.gitserver.svc/plimsoll.git
+    targetRevision: main
+    path: examples/demo/triage
+  destination: {server: https://kubernetes.default.svc}
+  syncPolicy:
+    automated: {}
+    retry: {limit: 2}

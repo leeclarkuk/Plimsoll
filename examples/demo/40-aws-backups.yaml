@@ -1,6 +1,6 @@
 # Crossplane provisions the backup job's AWS access. Plimsoll reads these
 # objects from the manifests; nothing needs to exist in AWS.
-apiVersion: s3.aws.upbound.io/v1beta1
+apiVersion: s3.aws.upbound.io/v1beta2
 kind: Bucket
 metadata:
   name: acme-cluster-backups

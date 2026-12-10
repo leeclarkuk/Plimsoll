@@ -111,7 +111,7 @@ CRDs are in [config/crd](config/crd). Exit codes: 0 within intent,
 ```sh
 make build test lint
 make demo            # exits 2: one agent passes, one fails
-make kind-validate   # loads the CRDs and demo into a kind cluster (not the AWS objects)
+make kind-validate   # validates the CRDs and the whole demo, AWS objects included, on kind
 ```
 
 Until Lift's `pkg/` move is released, `go.mod` builds against `../Lift`.

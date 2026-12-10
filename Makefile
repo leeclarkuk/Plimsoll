@@ -1,4 +1,5 @@
-export PATH := $(HOME)/.local/go/bin:$(PATH)
+# go from PATH, or the toolchain in ~/.local/go.
+GO ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/go/bin/go)
 # Lift is fetched straight from GitHub while its repository is private.
 export GOPRIVATE ?= github.com/leeclarkuk/*
 CLUSTER ?= plimsoll
@@ -12,10 +13,10 @@ PROVIDER_CRDS := iam.aws.upbound.io_roles iam.aws.upbound.io_policies \
 .PHONY: build test lint demo kind-up kind-validate kind-down image deploy argocd-demo
 
 build:
-	go build -o bin/plimsoll ./cmd/plimsoll
+	$(GO) build -o bin/plimsoll ./cmd/plimsoll
 
 test:
-	go test ./...
+	$(GO) test ./...
 
 lint:
 	golangci-lint run ./...
@@ -45,13 +46,13 @@ kind-validate: kind-up .cache/crds-$(PROVIDER_AWS)
 kind-down:
 	kind delete cluster --name $(CLUSTER)
 
-ARCH ?= $(shell go env GOARCH)
+ARCH ?= $(shell $(GO) env GOARCH)
 ARGOCD ?= v3.6.6
 
 # Linux binaries for the images, built outside Docker (see Dockerfile).
 image:
-	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 go build -trimpath -o bin/linux-$(ARCH)/plimsoll ./cmd/plimsoll
-	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 go build -trimpath -o bin/linux-$(ARCH)/gitserver ./hack/gitserver
+	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 $(GO) build -trimpath -o bin/linux-$(ARCH)/plimsoll ./cmd/plimsoll
+	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 $(GO) build -trimpath -o bin/linux-$(ARCH)/gitserver ./hack/gitserver
 	docker build --build-arg TARGETARCH=$(ARCH) -t plimsoll:dev .
 	docker build --build-arg TARGETARCH=$(ARCH) -t plimsoll-gitserver:dev -f hack/gitserver/Dockerfile .
 

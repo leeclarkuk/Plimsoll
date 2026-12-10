@@ -4,6 +4,8 @@ An Agent declares what it should be able to do. Plimsoll works out what it
 can really reach, in Kubernetes and in AWS, from the manifests alone, and
 fails if that goes further.
 
+![Argo CD: the triage Agent's sync is refused with the path to cluster-admin; triage-safe syncs, then turns Degraded when a RoleBinding is added later](docs/argocd-demo.gif)
+
 ```
 $ plimsoll check -f examples/demo
 ✗ Agent/payments/triage exceeds its intent "reads pods in payments, restarts deployments, never touches secrets": 4 violation(s)

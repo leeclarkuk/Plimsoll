@@ -61,6 +61,22 @@ type Intent struct {
 	Description string `json:"description,omitempty"`
 	Allow       []Rule `json:"allow,omitempty"`
 	Deny        []Rule `json:"deny,omitempty"`
+	// Cloud bounds what the agent may do in AWS. With no cloud allow
+	// rules, any AWS reach is a violation.
+	Cloud CloudIntent `json:"cloud,omitempty"`
+}
+
+// CloudIntent bounds an agent's AWS reach.
+type CloudIntent struct {
+	Allow []CloudRule `json:"allow,omitempty"`
+	Deny  []CloudRule `json:"deny,omitempty"`
+}
+
+// CloudRule matches IAM actions on resources, with IAM's * and ? wildcards.
+// Actions match case-insensitively; resources (ARNs) case-sensitively.
+type CloudRule struct {
+	Actions   []string `json:"actions"`
+	Resources []string `json:"resources,omitempty"` // empty means "*"
 }
 
 // Rule is an RBAC-style rule with a namespace scope.
@@ -97,6 +113,12 @@ type Condition struct {
 // ConditionWithinIntent is True when the agent's reach fits its intent.
 const ConditionWithinIntent = "WithinIntent"
 
+// Violation targets.
+const (
+	TargetKubernetes = "kubernetes"
+	TargetAWS        = "aws"
+)
+
 // ViolationKind says why reach broke the intent.
 type ViolationKind string
 
@@ -114,6 +136,8 @@ const (
 // proves it.
 type Violation struct {
 	Kind ViolationKind `json:"kind"`
+	// Target is where the reach lands: kubernetes or aws.
+	Target string `json:"target"`
 	// Summary is a short, human description, e.g. "cluster-admin".
 	Summary string `json:"summary"`
 	// Path runs from the Agent to the permission.

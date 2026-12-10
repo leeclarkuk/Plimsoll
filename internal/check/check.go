@@ -77,14 +77,14 @@ func agent(g *graph.Graph, in *load.Input, a v1alpha1.Agent, knownSA map[string]
 		step := self + " → McpServer/" + sns + "/" + ref.Name
 		if !ok {
 			res.Violations = append(res.Violations, v1alpha1.Violation{
-				Kind: v1alpha1.ViolationUnresolved, Summary: "McpServer not found, so its reach is unknown", Path: step,
+				Kind: v1alpha1.ViolationUnresolved, Target: v1alpha1.TargetKubernetes, Summary: "McpServer not found, so its reach is unknown", Path: step,
 			})
 			continue
 		}
 		saName, err := serverSA(in.Snapshot, srv)
 		if err != nil {
 			res.Violations = append(res.Violations, v1alpha1.Violation{
-				Kind: v1alpha1.ViolationUnresolved, Summary: err.Error(), Path: step,
+				Kind: v1alpha1.ViolationUnresolved, Target: v1alpha1.TargetKubernetes, Summary: err.Error(), Path: step,
 			})
 			continue
 		}
@@ -94,6 +94,14 @@ func agent(g *graph.Graph, in *load.Input, a v1alpha1.Agent, knownSA map[string]
 	allow := withDefaultNamespace(a.Spec.Intent.Allow, ns)
 	deny := a.Spec.Intent.Deny
 	seen := map[string]bool{}
+	add := func(v v1alpha1.Violation) {
+		k := v.Target + "|" + string(v.Kind) + "|" + v.Summary + "|" + v.Path
+		if !seen[k] {
+			seen[k] = true
+			res.Violations = append(res.Violations, v)
+		}
+	}
+	aws := newAWSCheck(in, a.Spec.Intent.Cloud)
 	for _, h := range hops {
 		res.Identities = append(res.Identities, h.sa.String())
 		if !knownSA[h.sa.Namespace+"/"+h.sa.Name] {
@@ -102,15 +110,14 @@ func agent(g *graph.Graph, in *load.Input, a v1alpha1.Agent, knownSA map[string]
 		eff := g.Effective(h.sa)
 		for _, gr := range eff.Grants {
 			for _, v := range judge(gr, allow, deny) {
+				v.Target = v1alpha1.TargetKubernetes
 				v.Path = h.prefix + " → " + h.sa.String() + " → " + gr.Path.String()
 				v.Escalated = gr.Path.Escalated()
-				k := string(v.Kind) + "|" + v.Summary + "|" + v.Path
-				if seen[k] {
-					continue
-				}
-				seen[k] = true
-				res.Violations = append(res.Violations, v)
+				add(v)
 			}
+		}
+		for _, v := range aws.violations(h, eff) {
+			add(v)
 		}
 	}
 	res.Violations = dropAdminNoise(res.Violations)
@@ -159,13 +166,13 @@ func withDefaultNamespace(rules []v1alpha1.Rule, ns string) []v1alpha1.Rule {
 func dropAdminNoise(vs []v1alpha1.Violation) []v1alpha1.Violation {
 	admin := map[string]bool{}
 	for _, v := range vs {
-		if strings.HasPrefix(v.Summary, "cluster-admin") {
+		if v.Target == v1alpha1.TargetKubernetes && strings.HasPrefix(v.Summary, "cluster-admin") {
 			admin[v.Path] = true
 		}
 	}
 	out := vs[:0]
 	for _, v := range vs {
-		if admin[v.Path] && !strings.HasPrefix(v.Summary, "cluster-admin") {
+		if v.Target == v1alpha1.TargetKubernetes && admin[v.Path] && !strings.HasPrefix(v.Summary, "cluster-admin") {
 			continue
 		}
 		out = append(out, v)
@@ -178,7 +185,8 @@ func rank(v v1alpha1.Violation) int {
 	switch {
 	case v.Kind == v1alpha1.ViolationUnresolved:
 		return 0
-	case strings.HasPrefix(v.Summary, "cluster-admin"):
+	case strings.HasPrefix(v.Summary, "cluster-admin"), strings.HasPrefix(v.Summary, "AWS admin"),
+		strings.HasPrefix(v.Summary, "IAM write through Crossplane"):
 		return 1
 	case v.Kind == v1alpha1.ViolationDenied:
 		return 2

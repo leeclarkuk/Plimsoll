@@ -82,6 +82,26 @@ spec:
                             description: '"*" is every namespace and cluster-scoped resources. Empty means the Agent''s namespace for allow, everywhere for deny.'
                             items: {type: string}
                           nonResourceURLs: {type: array, items: {type: string}}
+                    cloud:
+                      type: object
+                      description: Bounds the agent's AWS reach. With no allow rules, any AWS reach is a violation.
+                      properties:
+                        allow:
+                          type: array
+                          items:
+                            type: object
+                            required: [actions]
+                            properties:
+                              actions: {type: array, minItems: 1, items: {type: string}}
+                              resources: {type: array, items: {type: string}, description: 'ARN patterns; empty means "*".'}
+                        deny:
+                          type: array
+                          items:
+                            type: object
+                            required: [actions]
+                            properties:
+                              actions: {type: array, minItems: 1, items: {type: string}}
+                              resources: {type: array, items: {type: string}, description: 'ARN patterns; empty means "*".'}
             status:
               type: object
               properties:
@@ -104,9 +124,10 @@ spec:
                   type: array
                   items:
                     type: object
-                    required: [kind, summary, path]
+                    required: [kind, target, summary, path]
                     properties:
                       kind: {type: string, enum: [Excess, Denied, Unresolved]}
+                      target: {type: string, enum: [kubernetes, aws]}
                       summary: {type: string}
                       path: {type: string}
                       escalated: {type: boolean}

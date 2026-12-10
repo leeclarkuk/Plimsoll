@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/leeclarkuk/Plimsoll/api/v1alpha1"
+	"github.com/leeclarkuk/Plimsoll/internal/cloud"
 )
 
 // Input is everything read from the manifests.
@@ -26,7 +27,11 @@ type Input struct {
 	Snapshot   *model.Snapshot
 	Agents     []v1alpha1.Agent
 	McpServers map[string]v1alpha1.McpServer // keyed by namespace/name
-	Warnings   []string
+	// AWS holds the IAM objects Crossplane manages.
+	AWS *cloud.Index
+	// RoleARNs maps namespace/name of a ServiceAccount to its IRSA annotation.
+	RoleARNs map[string]string
+	Warnings []string
 }
 
 // Files reads manifests from files and directories. Namespaced objects
@@ -44,7 +49,7 @@ func Files(paths []string, defaultNamespace string) (*Input, error) {
 	}
 	b.AddDefaultRoles()
 
-	in := &Input{McpServers: map[string]v1alpha1.McpServer{}}
+	in := &Input{McpServers: map[string]v1alpha1.McpServer{}, AWS: cloud.NewIndex(), RoleARNs: map[string]string{}}
 	files, err := expand(paths)
 	if err != nil {
 		return nil, err
@@ -54,8 +59,10 @@ func Files(paths []string, defaultNamespace string) (*Input, error) {
 			return nil, err
 		}
 	}
+	in.AWS.Resolve()
 	in.Snapshot = b.Snapshot()
 	in.Warnings = append(in.Warnings, in.Snapshot.Warnings...)
+	in.Warnings = append(in.Warnings, in.AWS.Warnings...)
 	sort.Slice(in.Agents, func(i, j int) bool { return Key(in.Agents[i].Metadata) < Key(in.Agents[j].Metadata) })
 	return in, nil
 }
@@ -117,7 +124,38 @@ func (in *Input) addFile(path, defaultNamespace string) error {
 }
 
 func (in *Input) addObject(obj map[string]any, origin, defaultNamespace string) error {
-	if obj == nil || obj["apiVersion"] != v1alpha1.APIVersion {
+	if obj == nil {
+		return nil
+	}
+	if items, ok := obj["items"].([]any); ok && strings.HasSuffix(fmt.Sprint(obj["kind"]), "List") {
+		for _, it := range items {
+			if m, ok := it.(map[string]any); ok {
+				if err := in.addObject(m, origin, defaultNamespace); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	apiVersion, _ := obj["apiVersion"].(string)
+	if cloud.IsAWS(apiVersion) {
+		in.AWS.Add(obj, origin)
+		return nil
+	}
+	if apiVersion == "v1" && obj["kind"] == "ServiceAccount" {
+		md, _ := obj["metadata"].(map[string]any)
+		ann, _ := md["annotations"].(map[string]any)
+		if arn, _ := ann[cloud.IRSAAnnotation].(string); arn != "" {
+			ns, _ := md["namespace"].(string)
+			if ns == "" {
+				ns = defaultNamespace
+			}
+			name, _ := md["name"].(string)
+			in.RoleARNs[ns+"/"+name] = arn
+		}
+		return nil
+	}
+	if apiVersion != v1alpha1.APIVersion {
 		return nil
 	}
 	raw, err := yaml.Marshal(obj)

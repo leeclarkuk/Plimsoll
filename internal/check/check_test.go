@@ -186,3 +186,98 @@ func TestDescribe(t *testing.T) {
 		t.Errorf("describe(ns admin) = %q", got)
 	}
 }
+
+func TestDemoAWS(t *testing.T) {
+	bad := byName(t, runOn(t, "../../examples/demo"), "Agent/payments/triage")
+	var s3, iamWrite bool
+	for _, v := range bad.Violations {
+		if v.Target != v1alpha1.TargetAWS {
+			continue
+		}
+		if strings.HasPrefix(v.Summary, "s3:* on ") &&
+			strings.HasSuffix(v.Path, "⇒[create-workload in ops] ServiceAccount/ops/backup-runner ⇒[irsa] IAMRole/cluster-backups → RolePolicyAttachment/cluster-backups-rw → IAMPolicy/cluster-backups-rw") {
+			s3 = true
+		}
+		if strings.HasPrefix(v.Summary, "IAM write through Crossplane") {
+			iamWrite = true
+		}
+	}
+	if !s3 || !iamWrite {
+		t.Errorf("want the S3 path and the Crossplane IAM-write finding, got %+v", bad.Violations)
+	}
+}
+
+const awsBase = `
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: s
+  namespace: x
+  annotations: {eks.amazonaws.com/role-arn: "arn:aws:iam::1:role/r"}
+---
+apiVersion: iam.aws.upbound.io/v1beta1
+kind: Role
+metadata: {name: r}
+spec: {forProvider: {}}
+---
+apiVersion: iam.aws.upbound.io/v1beta1
+kind: RolePolicy
+metadata: {name: rp}
+spec:
+  forProvider:
+    roleRef: {name: r}
+    policy: '{"Statement": {"Effect": "Allow", "Action": ["s3:GetObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::b/*"}}'
+---
+apiVersion: plimsoll.dev/v1alpha1
+kind: McpServer
+metadata: {name: m, namespace: x}
+spec: {serviceAccountName: s}
+---
+apiVersion: plimsoll.dev/v1alpha1
+kind: Agent
+metadata: {name: a, namespace: x}
+spec:
+  mcpServers: [{name: m}]
+  intent:
+`
+
+func TestCloudIntent(t *testing.T) {
+	for _, c := range []struct {
+		name, intent string
+		want         []string // Kind: Summary
+	}{
+		{"no cloud intent", `    allow: []`, []string{"Excess: s3:DeleteObject,s3:GetObject on arn:aws:s3:::b/*"}},
+		{"allowed", `
+    cloud:
+      allow: [{actions: ["s3:*"], resources: ["arn:aws:s3:::b/*"]}]`, nil},
+		{"partly allowed", `
+    cloud:
+      allow: [{actions: ["s3:Get*"], resources: ["arn:aws:s3:::b/*"]}]`, []string{"Excess: s3:DeleteObject on arn:aws:s3:::b/*"}},
+		{"deny wins", `
+    cloud:
+      allow: [{actions: ["*"]}]
+      deny: [{actions: ["s3:Delete*"]}]`, []string{"Denied: s3:DeleteObject on arn:aws:s3:::b/*"}},
+		{"other bucket", `
+    cloud:
+      allow: [{actions: ["s3:*"], resources: ["arn:aws:s3:::c/*"]}]`, []string{"Excess: s3:DeleteObject,s3:GetObject on arn:aws:s3:::b/*"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := byName(t, runOn(t, write(t, awsBase+c.intent)), "Agent/x/a")
+			var got []string
+			for _, v := range r.Violations {
+				got = append(got, string(v.Kind)+": "+v.Summary)
+			}
+			if strings.Join(got, "\n") != strings.Join(c.want, "\n") {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestMissingIRSARoleFailsClosed(t *testing.T) {
+	in := strings.Replace(awsBase, "role/r", "role/elsewhere", 1) + "    allow: []\n"
+	r := byName(t, runOn(t, write(t, in)), "Agent/x/a")
+	if len(r.Violations) == 0 || r.Violations[0].Kind != v1alpha1.ViolationUnresolved || r.Violations[0].Target != v1alpha1.TargetAWS {
+		t.Fatalf("want an AWS Unresolved violation first, got %+v", r.Violations)
+	}
+}

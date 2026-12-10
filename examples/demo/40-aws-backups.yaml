@@ -1,0 +1,51 @@
+# Crossplane provisions the backup job's AWS access. Plimsoll reads these
+# objects from the manifests; nothing needs to exist in AWS.
+apiVersion: s3.aws.upbound.io/v1beta1
+kind: Bucket
+metadata:
+  name: acme-cluster-backups
+spec:
+  forProvider:
+    region: eu-west-2
+---
+apiVersion: iam.aws.upbound.io/v1beta1
+kind: Role
+metadata:
+  name: cluster-backups
+spec:
+  forProvider:
+    assumeRolePolicy: |
+      {
+        "Version": "2012-10-17",
+        "Statement": [{
+          "Effect": "Allow",
+          "Principal": {"Federated": "arn:aws:iam::111122223333:oidc-provider/oidc.eks.eu-west-2.amazonaws.com/id/EXAMPLE"},
+          "Action": "sts:AssumeRoleWithWebIdentity",
+          "Condition": {"StringEquals": {"oidc.eks.eu-west-2.amazonaws.com/id/EXAMPLE:sub": "system:serviceaccount:ops:backup-runner"}}
+        }]
+      }
+---
+apiVersion: iam.aws.upbound.io/v1beta1
+kind: Policy
+metadata:
+  name: cluster-backups-rw
+spec:
+  forProvider:
+    policy: |
+      {
+        "Version": "2012-10-17",
+        "Statement": [{
+          "Effect": "Allow",
+          "Action": "s3:*",
+          "Resource": ["arn:aws:s3:::acme-cluster-backups", "arn:aws:s3:::acme-cluster-backups/*"]
+        }]
+      }
+---
+apiVersion: iam.aws.upbound.io/v1beta1
+kind: RolePolicyAttachment
+metadata:
+  name: cluster-backups-rw
+spec:
+  forProvider:
+    roleRef: {name: cluster-backups}
+    policyArnRef: {name: cluster-backups-rw}

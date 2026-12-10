@@ -74,5 +74,8 @@ func TestIntentSchema(t *testing.T) {
 		if dig(intent, list, "items", "properties", "verbs", "type") != "array" {
 			t.Errorf("intent.%s.items.properties.verbs is not an array schema", list)
 		}
+		if dig(intent, "cloud", "properties", list, "items", "properties", "actions", "type") != "array" {
+			t.Errorf("intent.cloud.%s.items.properties.actions is not an array schema", list)
+		}
 	}
 }

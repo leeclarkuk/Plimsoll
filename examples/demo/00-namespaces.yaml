@@ -19,6 +19,8 @@ kind: ServiceAccount
 metadata:
   name: backup-runner
   namespace: ops
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/cluster-backups
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

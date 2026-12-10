@@ -88,11 +88,15 @@ func text(w, ew io.Writer, rep *check.Report, limit int) {
 				fmt.Fprintf(w, "    … and %d more (use --max 0 or -o json)\n", len(a.Violations)-limit)
 				break
 			}
+			where := "k8s"
+			if v.Target == "aws" {
+				where = "AWS"
+			}
 			if v.Kind == "Unresolved" {
-				fmt.Fprintf(w, "  %-10s %s\n             at  %s\n", v.Kind, v.Summary, v.Path)
+				fmt.Fprintf(w, "  %-10s %-3s %s\n                 at  %s\n", v.Kind, where, v.Summary, v.Path)
 				continue
 			}
-			fmt.Fprintf(w, "  %-10s can reach %s\n             via %s\n", v.Kind, v.Summary, v.Path)
+			fmt.Fprintf(w, "  %-10s %-3s can reach %s\n                 via %s\n", v.Kind, where, v.Summary, v.Path)
 		}
 	}
 }

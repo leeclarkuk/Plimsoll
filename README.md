@@ -168,7 +168,9 @@ make demo            # exits 2: one agent passes, one fails
 make kind-validate   # validates the CRDs and the whole demo, AWS objects included, on kind
 ```
 
-Until Lift's `pkg/` move is released, `go.mod` builds against `../Lift`.
+Plimsoll uses the engine from [Lift](https://github.com/leeclarkuk/Lift) v0.2.0.
+While Lift's repository is private, building needs read access to it and
+`GOPRIVATE=github.com/leeclarkuk/*`.
 
 ## Roadmap
 

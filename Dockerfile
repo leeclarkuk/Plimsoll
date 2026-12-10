@@ -1,5 +1,5 @@
-# Built from a binary made by `make image`. The build runs outside Docker so
-# it can use your own access to the Lift module while that repo is private.
+# Built from a binary made by `make image`, which cross-compiles outside
+# Docker so the image needs no Go toolchain or module downloads.
 FROM gcr.io/distroless/static-debian12:nonroot
 ARG TARGETARCH
 COPY bin/linux-${TARGETARCH}/plimsoll /plimsoll

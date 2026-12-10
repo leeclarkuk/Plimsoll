@@ -1,7 +1,5 @@
 # go from PATH, or the toolchain in ~/.local/go.
 GO ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/go/bin/go)
-# Lift is fetched straight from GitHub while its repository is private.
-export GOPRIVATE ?= github.com/leeclarkuk/*
 CLUSTER ?= plimsoll
 # provider-aws release whose CRDs the demo's AWS objects are checked against.
 PROVIDER_AWS ?= v2.10.0

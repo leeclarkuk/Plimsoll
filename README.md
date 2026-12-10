@@ -169,8 +169,6 @@ make kind-validate   # validates the CRDs and the whole demo, AWS objects includ
 ```
 
 Plimsoll uses the engine from [Lift](https://github.com/leeclarkuk/Lift) v0.2.0.
-While Lift's repository is private, building needs read access to it and
-`GOPRIVATE=github.com/leeclarkuk/*`.
 
 ## Roadmap
 

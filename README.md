@@ -4,6 +4,14 @@ An Agent declares what it should be able to do. Plimsoll works out what it
 can really reach, in Kubernetes and in AWS, from the manifests alone, and
 fails if that goes further.
 
+An AI agent in a cluster acts through MCP servers, and each MCP server
+runs as a Kubernetes service account. Whatever that account can do, or
+can become, the agent can do too, and through IRSA that reaches AWS.
+Plimsoll adds two resources: an `Agent`, which says in plain rules what
+the agent is meant to do, and an `McpServer`, which says what it runs as.
+It checks one against the other from the command line, in CI, or in the
+cluster as an admission webhook that Argo CD reports on.
+
 ![Argo CD: the triage Agent's sync is refused with the path to cluster-admin; triage-safe syncs, then turns Degraded when a RoleBinding is added later](docs/argocd-demo.gif)
 
 ```
@@ -160,6 +168,19 @@ On a live cluster, `triage` can also reach cluster-admin through Argo CD
 itself: creating pods in the `argocd` namespace lets it run as the
 application controller. Plimsoll reports both routes.
 
+## Usage
+
+```
+plimsoll check -f <file|dir> [-f ...] [-n namespace] [-o text|json] [--max N]
+plimsoll controller [--in-cluster | --kubeconfig F --context C] [--resync 30s] [--webhook-addr :9443] [--cert-dir /certs]
+plimsoll version
+```
+
+`check` reads manifests and reports each Agent. `-n` is the namespace for
+objects that have none (`default`), and `--max` limits the violations
+shown per Agent in text output (5; `0` for all). `controller` runs the
+webhook and status controller described above.
+
 ## Install
 
 Each [release](https://github.com/leeclarkuk/Plimsoll/releases) has
@@ -192,3 +213,7 @@ Plimsoll uses the engine from [Lift](https://github.com/leeclarkuk/Lift) v0.2.0.
 2. A Helm chart, with cert-manager for the webhook certificate.
 3. Role chaining and IAM self-escalation (`iam:PassRole`,
    `iam:CreatePolicyVersion`, and similar) in AWS.
+
+## Licence
+
+[Apache 2.0](LICENSE)

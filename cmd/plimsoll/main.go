@@ -16,6 +16,7 @@ import (
 
 	"github.com/leeclarkuk/Plimsoll/internal/check"
 	"github.com/leeclarkuk/Plimsoll/internal/load"
+	"github.com/leeclarkuk/Plimsoll/internal/version"
 )
 
 type multi []string
@@ -29,8 +30,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "controller" {
 		return runController(args[1:], stderr)
 	}
+	if len(args) > 0 && args[0] == "version" {
+		fmt.Fprintln(stdout, version.String())
+		return 0
+	}
 	if len(args) == 0 || args[0] != "check" {
-		fmt.Fprintln(stderr, "usage:\n  plimsoll check -f <file|dir> [-f ...] [-n namespace] [-o text|json] [--max N]\n  plimsoll controller [--in-cluster | --kubeconfig F --context C] [--resync 30s] [--webhook-addr :9443] [--cert-dir /certs]")
+		fmt.Fprintln(stderr, "usage:\n  plimsoll check -f <file|dir> [-f ...] [-n namespace] [-o text|json] [--max N]\n  plimsoll controller [--in-cluster | --kubeconfig F --context C] [--resync 30s] [--webhook-addr :9443] [--cert-dir /certs]\n  plimsoll version")
 		return 1
 	}
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)

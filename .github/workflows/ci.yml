@@ -1,0 +1,82 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Formatted, and go.mod tidy
+        run: |
+          test -z "$(gofmt -l .)"
+          go mod tidy -diff
+      - run: go vet ./...
+      - run: make test
+      - name: The demo fails triage, and the README shows its output
+        run: |
+          make build
+          code=0
+          ./bin/plimsoll check -f examples/demo > demo.txt || code=$?
+          test "$code" = 2
+          python3 -c 'import sys; sys.exit(open("demo.txt").read().strip() not in open("README.md").read())'
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+
+  kind-validate:
+    # Validates the CRDs and dry-runs the demo against provider-aws's CRDs.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: plimsoll
+      - run: make kind-validate
+
+  e2e:
+    # Runs the controller and webhook in kind, and applies the demo.
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: plimsoll
+      - run: make e2e
+      - name: Show Plimsoll's logs
+        if: failure()
+        run: kubectl -n plimsoll-system logs deploy/plimsoll --tail=200 || true
+
+  actionlint:
+    # Checks the workflows, including their run: scripts with shellcheck,
+    # which the image bundles.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # actionlint v1.7.12, by digest, as Lift uses.
+      - uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          args: -color

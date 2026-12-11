@@ -1,0 +1,47 @@
+version: 2
+project_name: plimsoll
+builds:
+  - id: plimsoll
+    main: ./cmd/plimsoll
+    binary: plimsoll
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X github.com/leeclarkuk/Plimsoll/internal/version.Version={{.Tag}}
+      - -X github.com/leeclarkuk/Plimsoll/internal/version.Commit={{.ShortCommit}}
+      - -X github.com/leeclarkuk/Plimsoll/internal/version.Date={{.Date}}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+archives:
+  - id: plimsoll
+    ids: [plimsoll]
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: [LICENSE, README.md]
+checksum:
+  name_template: checksums.txt
+release:
+  # Tags such as v0.2.0-rc.1 are GitHub prereleases, not the latest release.
+  prerelease: auto
+changelog:
+  disable: true
+# Multi-platform images on distroless, from the release binaries.
+dockers_v2:
+  - id: plimsoll
+    ids: [plimsoll]
+    dockerfile: release.Dockerfile
+    images: [ghcr.io/leeclarkuk/plimsoll]
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms: [linux/amd64, linux/arm64]
+    labels:
+      org.opencontainers.image.title: plimsoll
+      org.opencontainers.image.description: Checks that an Agent's real reach fits its declared intent
+      org.opencontainers.image.source: https://github.com/leeclarkuk/Plimsoll
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.licenses: Apache-2.0

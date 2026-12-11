@@ -160,13 +160,29 @@ On a live cluster, `triage` can also reach cluster-admin through Argo CD
 itself: creating pods in the `argocd` namespace lets it run as the
 application controller. Plimsoll reports both routes.
 
+## Install
+
+Each [release](https://github.com/leeclarkuk/Plimsoll/releases) has
+`plimsoll` for Linux, macOS and Windows, with checksums, and an image for
+the controller, `ghcr.io/leeclarkuk/plimsoll:VERSION` (the version without
+its `v`, such as `0.1.0`). To run a release in a cluster, set that image
+in [deploy/plimsoll.yaml](deploy/plimsoll.yaml), which uses a local build.
+Or build from source:
+
+```sh
+go install github.com/leeclarkuk/Plimsoll/cmd/plimsoll@latest
+```
+
 ## Build
 
 ```sh
 make build test lint
 make demo            # exits 2: one agent passes, one fails
 make kind-validate   # validates the CRDs and the whole demo, AWS objects included, on kind
+make e2e             # runs Plimsoll on kind and applies the demo: triage is refused
 ```
+
+Releases are made by pushing a tag: see [docs/releasing.md](docs/releasing.md).
 
 Plimsoll uses the engine from [Lift](https://github.com/leeclarkuk/Lift) v0.2.0.
 

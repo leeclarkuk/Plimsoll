@@ -18,6 +18,7 @@ import (
 	"github.com/leeclarkuk/Lift/pkg/ingest"
 
 	"github.com/leeclarkuk/Plimsoll/internal/controller"
+	"github.com/leeclarkuk/Plimsoll/internal/version"
 )
 
 // runController runs the status controller and the admission webhook.
@@ -73,7 +74,7 @@ func runController(args []string, stderr io.Writer) int {
 		}()
 	}
 	go c.Run(ctx)
-	log.Info("controller started", "cluster", label, "resync", resync.String())
+	log.Info("controller started", "version", version.Version, "commit", version.Commit, "cluster", label, "resync", resync.String())
 	select {
 	case <-ctx.Done():
 		return 0

@@ -8,7 +8,7 @@ PROVIDER_CRDS := iam.aws.upbound.io_roles iam.aws.upbound.io_policies \
 	iam.aws.m.upbound.io_roles eks.aws.upbound.io_podidentityassociations \
 	eks.aws.m.upbound.io_podidentityassociations s3.aws.upbound.io_buckets
 
-.PHONY: build test lint demo kind-up kind-validate kind-down image deploy argocd-demo
+.PHONY: build test lint demo kind-up kind-validate kind-down image deploy e2e argocd-demo
 
 build:
 	$(GO) build -o bin/plimsoll ./cmd/plimsoll
@@ -61,6 +61,11 @@ deploy: kind-validate image
 	hack/webhook-certs.sh kind-$(CLUSTER)
 	kubectl --context kind-$(CLUSTER) -n plimsoll-system rollout restart deployment/plimsoll
 	kubectl --context kind-$(CLUSTER) -n plimsoll-system rollout status deployment/plimsoll --timeout=120s
+
+# Applies the demo with kubectl against Plimsoll's webhook, as CI does:
+# triage-safe is admitted, and triage is refused.
+e2e: deploy
+	hack/e2e.sh kind-$(CLUSTER)
 
 # The full demo: Argo CD syncs both agents from an in-cluster git server.
 argocd-demo: deploy
